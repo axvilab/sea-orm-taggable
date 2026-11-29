@@ -1,0 +1,28 @@
+[package]
+name = "sea-orm-taggable"
+version = "0.1.0"
+edition = "2021"
+description = "Tags for any SeaORM entity: attach, detach, sync, tag types, ordering and tag filters"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/axvilab/sea-orm-taggable"
+documentation = "https://docs.rs/sea-orm-taggable"
+keywords = ["sea-orm", "tags", "tagging", "polymorphic", "orm"]
+categories = ["database"]
+exclude = [".github/", "assets/"]
+
+[dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+sea-orm = { version = "2.0", default-features = false, features = ["macros", "with-chrono"] }
+sea-orm-relations-kit = { version = "0.1", path = "../sea-orm-relations-kit" }
+sea-orm-sluggable = "0.1"
+
+[dev-dependencies]
+sea-orm = { version = "2.0", default-features = false, features = ["macros", "with-chrono", "sqlx-sqlite", "sqlx-postgres", "runtime-tokio-rustls"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+# Only for the doc examples that print Postgres SQL
+sea-query = { version = "1.0", default-features = false, features = ["backend-postgres"] }
+
+[package.metadata.docs.rs]
+all-features = true

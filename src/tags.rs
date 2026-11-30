@@ -131,7 +131,7 @@ impl<M: ModelTrait<Entity: Taggable> + Sync> Tags<'_, M> {
         tags: impl IntoIterator<Item = impl Into<TagInput>> + Send,
         tag_type: Option<&str>,
     ) -> Result<Vec<tag::Model>, DbErr> {
-        let tags = resolve(db, tags, tag_type, Missing::Create).await?;
+        let tags = resolve(db, tags, tag_type, Missing::Create, Loaded::SameType).await?;
         TAGS.attach(db, self.owner, tags.iter().map(tag::Model::key))
             .await?;
         Ok(tags)
@@ -149,7 +149,7 @@ impl<M: ModelTrait<Entity: Taggable> + Sync> Tags<'_, M> {
         tags: impl IntoIterator<Item = impl Into<TagInput>> + Send,
         tag_type: Option<&str>,
     ) -> Result<u64, DbErr> {
-        let tags = resolve(db, tags, tag_type, Missing::Skip).await?;
+        let tags = resolve(db, tags, tag_type, Missing::Skip, Loaded::SameType).await?;
         TAGS.detach(db, self.owner, tags.iter().map(tag::Model::key))
             .await
     }
@@ -164,8 +164,8 @@ impl<M: ModelTrait<Entity: Taggable> + Sync> Tags<'_, M> {
         TAGS.detach_all(db, self.owner).await
     }
 
-    /// Makes `tags` (plain, or loaded tags of any type), in this order, all the row's
-    /// tags: tags of every type not listed are detached.
+    /// Makes `tags`, in this order, all the row's tags: tags of every type not listed
+    /// are detached. Names are plain tags; loaded tags may be of any type.
     ///
     /// # Errors
     ///
@@ -175,12 +175,13 @@ impl<M: ModelTrait<Entity: Taggable> + Sync> Tags<'_, M> {
         db: &C,
         tags: impl IntoIterator<Item = impl Into<TagInput>> + Send,
     ) -> Result<Changes, DbErr> {
-        let tags = resolve(db, tags, None, Missing::Create).await?;
+        let tags = resolve(db, tags, None, Missing::Create, Loaded::AnyType).await?;
         TAGS.sync(db, self.owner, tags.iter().map(tag::Model::key))
             .await
     }
 
-    /// Makes `tags` the row's tags of `tag_type`, leaving its tags of other types.
+    /// Makes `tags` the row's tags of `tag_type`: detaches the others of that type and
+    /// attaches the new ones last. Tags of other types are not touched.
     ///
     /// # Errors
     ///
@@ -191,14 +192,22 @@ impl<M: ModelTrait<Entity: Taggable> + Sync> Tags<'_, M> {
         tags: impl IntoIterator<Item = impl Into<TagInput>> + Send,
         tag_type: Option<&str>,
     ) -> Result<Changes, DbErr> {
-        let wanted = resolve(db, tags, tag_type, Missing::Create).await?;
-        let others = self
-            .query()?
-            .filter(tag::not_of_type(tag_type))
-            .all(db)
-            .await?;
-        let keys: Vec<Key> = others.iter().chain(&wanted).map(tag::Model::key).collect();
-        TAGS.sync(db, self.owner, keys).await
+        let wanted = resolve(db, tags, tag_type, Missing::Create, Loaded::SameType).await?;
+        let wanted_keys: Vec<Key> = wanted.iter().map(tag::Model::key).collect();
+        let detached: Vec<Key> = self
+            .of_type(db, tag_type)
+            .await?
+            .iter()
+            .map(tag::Model::key)
+            .filter(|key| !wanted_keys.contains(key))
+            .collect();
+        TAGS.detach(db, self.owner, detached.clone()).await?;
+        let attached = TAGS.attach(db, self.owner, wanted_keys).await?;
+        Ok(Changes {
+            attached,
+            detached,
+            updated: Vec::new(),
+        })
     }
 
     /// Makes the tags with `ids`, in this order, all the row's tags.
@@ -225,11 +234,23 @@ impl<M: ModelTrait<Entity: Taggable> + Sync> Tags<'_, M> {
         tag: impl Into<TagInput> + Send,
         tag_type: Option<&str>,
     ) -> Result<bool, DbErr> {
-        let Some(tag) = resolve(db, [tag], tag_type, Missing::Skip).await?.pop() else {
+        let Some(tag) = resolve(db, [tag], tag_type, Missing::Skip, Loaded::SameType)
+            .await?
+            .pop()
+        else {
             return Ok(false);
         };
         Ok(TAGS.keys_for(db, self.owner).await?.contains(&tag.key()))
     }
+}
+
+/// Which loaded tags are accepted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Loaded {
+    /// Only tags of the requested type.
+    SameType,
+    /// Tags of any type.
+    AnyType,
 }
 
 /// What to do with a name that matches no tag.
@@ -245,13 +266,14 @@ async fn resolve<C: ConnectionTrait>(
     inputs: impl IntoIterator<Item = impl Into<TagInput>> + Send,
     tag_type: Option<&str>,
     missing: Missing,
+    loaded: Loaded,
 ) -> Result<Vec<tag::Model>, DbErr> {
     let inputs: Vec<TagInput> = inputs.into_iter().map(Into::into).collect();
     let mut tags: Vec<tag::Model> = Vec::with_capacity(inputs.len());
     for input in inputs {
         let found = match input {
             TagInput::Tag(tag) => {
-                if tag.tag_type.as_deref() != tag_type {
+                if loaded == Loaded::SameType && tag.tag_type.as_deref() != tag_type {
                     return Err(DbErr::Custom(format!(
                         "the tag `{}` is of type {:?}, not {tag_type:?}",
                         tag.name, tag.tag_type

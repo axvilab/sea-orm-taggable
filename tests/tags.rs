@@ -600,3 +600,91 @@ async fn filters_accept_loaded_tags() {
         ["Post"]
     );
 }
+
+// ---- Regressions found in review ------------------------------------------------------
+
+#[tokio::test]
+async fn move_order_up_swaps_with_the_tag_just_before() {
+    let db = db().await;
+    tag::Entity::find_or_create(&db, ["a", "b", "c", "d"], None)
+        .await
+        .unwrap();
+    let d = tag::Entity::find_from_string(&db, "d", None)
+        .await
+        .unwrap()
+        .unwrap();
+
+    d.move_order_up(&db).await.unwrap();
+
+    let order = tag::Entity::with_type(None).all(&db).await.unwrap();
+    assert_eq!(names(&order), ["a", "b", "d", "c"]);
+}
+
+#[tokio::test]
+async fn find_or_create_ignores_case_in_names() {
+    let db = db().await;
+    let rust = tag::Entity::find_or_create(&db, ["Rust"], None)
+        .await
+        .unwrap();
+
+    let again = tag::Entity::find_or_create(&db, ["RUST", "rust "], None)
+        .await
+        .unwrap();
+
+    assert_eq!(again, rust);
+    assert_eq!(tag::Entity::find().count(&db).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn sync_accepts_loaded_tags_of_any_type() {
+    let db = db().await;
+    let post = new_post(&db, "Post").await;
+    let level = tag::Entity::find_or_create(&db, ["Beginner"], Some("level"))
+        .await
+        .unwrap();
+
+    post.tags().sync(&db, &level).await.unwrap();
+
+    assert_eq!(tag_names(&db, &post).await, ["Beginner"]);
+}
+
+#[tokio::test]
+async fn sync_type_leaves_the_other_tags_and_their_order_alone() {
+    let db = db().await;
+    let post = new_post(&db, "Post").await;
+    post.tags().attach(&db, ["a"], None).await.unwrap();
+    post.tags()
+        .attach(&db, ["L1"], Some("level"))
+        .await
+        .unwrap();
+    post.tags().attach(&db, ["b"], None).await.unwrap();
+
+    let changes = post
+        .tags()
+        .sync_type(&db, ["L2"], Some("level"))
+        .await
+        .unwrap();
+
+    assert!(changes.updated.is_empty());
+    assert_eq!((changes.attached.len(), changes.detached.len()), (1, 1));
+    assert_eq!(tag_names(&db, &post).await, ["a", "b", "L2"]);
+}
+
+#[tokio::test]
+async fn a_tag_moved_to_another_type_goes_last_there() {
+    let db = db().await;
+    tag::Entity::find_or_create(&db, ["x", "y"], Some("level"))
+        .await
+        .unwrap();
+    let plain = tag::Entity::find_or_create(&db, ["z"], None)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(plain.order_column, 1);
+
+    let mut moved: tag::ActiveModel = plain.into();
+    moved.tag_type = Set(Some("level".into()));
+    let moved = moved.update(&db).await.unwrap();
+
+    assert_eq!(moved.order_column, 3);
+}

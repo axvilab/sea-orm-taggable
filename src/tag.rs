@@ -61,12 +61,18 @@ impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C: ConnectionTrait>(self, db: &C, insert: bool) -> Result<Self, DbErr> {
         let mut tag = sea_orm_sluggable::fill_slug(self, db, insert).await?;
         let now = Utc::now().fixed_offset();
+        let tag_type = tag.tag_type.try_as_ref().cloned().flatten();
         if insert {
             tag.created_at = Set(now);
             if tag.order_column.is_not_set() {
-                let tag_type = tag.tag_type.try_as_ref().cloned().flatten();
                 tag.order_column = Set(last_position(db, tag_type.as_deref()).await? + 1);
             }
+        } else if tag.tag_type.is_set()
+            && !tag.order_column.is_set()
+            && moved_type(db, &tag, tag_type.as_deref()).await?
+        {
+            // A tag moved to another type goes last there, not onto a taken position.
+            tag.order_column = Set(last_position(db, tag_type.as_deref()).await? + 1);
         }
         tag.updated_at = Set(now);
         Ok(tag)
@@ -79,25 +85,26 @@ pub(crate) fn of_type(tag_type: Option<&str>) -> Condition {
     Condition::all().add(tag_type.map_or_else(|| column.is_null(), |tag_type| column.eq(tag_type)))
 }
 
-/// Tags of any other type than `tag_type`. Spelled out because `NOT (type = 'x')`
-/// is `NULL`, not true, for plain tags.
-pub(crate) fn not_of_type(tag_type: Option<&str>) -> Condition {
-    let column = Column::TagType;
-    tag_type.map_or_else(
-        || Condition::all().add(column.is_not_null()),
-        |tag_type| {
-            Condition::any()
-                .add(column.is_null())
-                .add(column.ne(tag_type))
-        },
-    )
+/// `lower(name) = lower(text) OR slug = text`: a tag as people refer to it.
+/// The name is compared ignoring case, so "RUST" finds "Rust".
+pub(crate) fn named(text: &str) -> Condition {
+    let text = text.trim();
+    Condition::any()
+        .add(Expr::expr(Func::lower(Expr::col(Column::Name))).eq(text.to_lowercase()))
+        .add(Column::Slug.eq(text))
 }
 
-/// `name = text OR slug = text`: a tag as people refer to it.
-fn named(text: &str) -> Condition {
-    Condition::any()
-        .add(Column::Name.eq(text))
-        .add(Column::Slug.eq(text))
+/// Whether the stored tag has another type than `tag_type`.
+async fn moved_type<C: ConnectionTrait>(
+    db: &C,
+    tag: &ActiveModel,
+    tag_type: Option<&str>,
+) -> Result<bool, DbErr> {
+    let Some(id) = tag.id.try_as_ref() else {
+        return Ok(false);
+    };
+    let stored = Entity::find_by_id(*id).one(db).await?;
+    Ok(stored.is_some_and(|stored| stored.tag_type.as_deref() != tag_type))
 }
 
 /// The highest position among tags of `tag_type`, `0` when there are none.
@@ -279,9 +286,11 @@ impl Model {
     ///
     /// On a database error.
     pub async fn move_order_up<C: ConnectionTrait>(&self, db: &C) -> Result<(), DbErr> {
-        let previous = Entity::with_type(self.tag_type.as_deref())
+        let previous = Entity::find()
+            .filter(of_type(self.tag_type.as_deref()))
             .filter(Column::OrderColumn.lt(self.order_column))
             .order_by_desc(Column::OrderColumn)
+            .order_by_desc(Column::Id)
             .one(db)
             .await?;
         match previous {

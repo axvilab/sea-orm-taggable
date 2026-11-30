@@ -112,9 +112,7 @@ fn refers_to(input: &TagInput, types: Types<'_>) -> Condition {
     match input {
         TagInput::Tag(tag) => Condition::all().add(tag::Column::Id.eq(tag.id)),
         TagInput::Name(name) => {
-            let named = Condition::any()
-                .add(tag::Column::Name.eq(name.trim()))
-                .add(tag::Column::Slug.eq(name.trim()));
+            let named = tag::named(name);
             match types {
                 Types::Only(tag_type) => Condition::all().add(named).add(tag::of_type(tag_type)),
                 Types::Any => named,

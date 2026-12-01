@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-01
+
+### Changed
+
+- Crate metadata: the homepage points to the crate's page on axvi.dev.
+
 ## [0.1.1] - 2026-12-01
 
 ### Changed
@@ -29,5 +35,6 @@ All notable changes to this project are documented here. The format follows
   `untagged`.
 - `load_tags`, `count_tags`, `delete_orphans`; `tag::Model::tagged`.
 
+[0.1.2]: https://github.com/axvilab/sea-orm-taggable/releases/tag/v0.1.2
 [0.1.1]: https://github.com/axvilab/sea-orm-taggable/releases/tag/v0.1.1
 [0.1.0]: https://github.com/axvilab/sea-orm-taggable/releases/tag/v0.1.0

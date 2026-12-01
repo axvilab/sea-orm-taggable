@@ -13,8 +13,7 @@
 
 One `tags` table serves posts, videos and anything else: `post.tags().attach(db, ["Rust",
 "SeaORM"], None)` creates the tags it needs, and `posts::Entity::with_any_tags(["rust"], None)`
-finds the posts. Think [spatie/laravel-tags](https://github.com/spatie/laravel-tags), for
-SeaORM.
+finds the posts.
 
 ## Features
 
@@ -146,26 +145,6 @@ trash and detach in `after_force_delete`.
 - Tagged entities need integer primary keys (`taggables.taggable_id` is a `BIGINT`).
 - The partial unique indexes on slugs work on Postgres and SQLite, not MySQL.
 - Not in 0.1: translated tag names.
-
-## Coming from Laravel
-
-| spatie/laravel-tags | sea-orm-taggable |
-|---|---|
-| `use HasTags` | `impl Taggable for posts::Entity {}` |
-| `$post->attachTags(['a', 'b'], 'type')` | `post.tags().attach(db, ["a", "b"], Some("type"))` |
-| `$post->detachTag('a')` | `post.tags().detach(db, ["a"], None)` |
-| `$post->syncTags([...])` | `post.tags().sync(db, [...])` |
-| `$post->syncTagsWithType([...], 'type')` | `post.tags().sync_type(db, [...], Some("type"))` |
-| `$post->tags` / `tagsWithType('type')` | `post.tags().get(db)` / `of_type(db, Some("type"))` |
-| `$post->hasTag('a')` | `post.tags().has(db, "a", None)` |
-| `Post::withAnyTags([...])` | `posts::Entity::with_any_tags([...], None)` |
-| `withAllTags`, `withoutTags` | `with_all_tags`, `without_tags` |
-| `withAnyTagsOfAnyType`, `withAnyTagsOfType` | `with_any_tags_of_any_type`, `with_any_tags_of_type` |
-| `Tag::findOrCreate([...])` | `tag::Entity::find_or_create(db, [...], None)` |
-| `Tag::findFromString('a')` | `tag::Entity::find_from_string(db, "a", None)` |
-| `Tag::containing('a')` | `tag::Entity::containing("a")` |
-| `Tag::getWithType('type')`, `getTypes()` | `tag::Entity::with_type(Some("type"))`, `types(db)` |
-| `$tag->moveToStart()` and friends | `tag.move_to_start(db)` and friends |
 
 ## Contributing
 

@@ -1,6 +1,6 @@
 [package]
 name = "sea-orm-taggable"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Tags for any SeaORM entity: attach, detach, sync, tag types, ordering and tag filters"
 license = "MIT OR Apache-2.0"
